@@ -1,0 +1,43 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>黎明空巡</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#080f20;color:#e9f5ff;font:16px system-ui,sans-serif}main{width:min(100vw,440px,calc(100dvh * .64));padding:6px}.stage{position:relative;border:1px solid #4f7e9c;border-radius:14px;overflow:hidden;background:#102439}canvas{width:100%;display:block;touch-action:none}.hud{position:absolute;inset:10px 10px auto;display:flex;justify-content:space-between;font-size:clamp(12px,3vw,16px);font-weight:bold;pointer-events:none;text-shadow:0 2px 4px #000}.panel{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:14px;background:#081525df}.panel[hidden]{display:none}h1{margin:0;font-size:clamp(25px,8vw,50px);color:#83f5e5}p{line-height:1.55;margin:.6em 0 1em}button{font:inherit;font-weight:bold;border:0;border-radius:10px;min-height:44px;background:#85f5e3;color:#073244;cursor:pointer}.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:5px;touch-action:none}.controls button{background:#203955;color:white;touch-action:none}.controls button:active{background:#85f5e3;color:#073244}
+</style></head><body><main><div class="stage"><canvas id="field" width="360" height="540" aria-label="飛機射擊遊戲畫面"></canvas><div class="hud"><span id="score">得分 0000</span><span id="life">生命 3</span></div><div class="panel" id="panel"><h1 id="title">黎明空巡</h1><p id="copy">移動戰機，閃避火力，擊退巡航旗艦。<br>鍵盤方向鍵／WASD；手機拖曳。<br>戰機會自動射擊。</p><button id="start">開始出擊</button></div></div><div class="controls"><button data-key="ArrowLeft" aria-label="向左">◀</button><button data-key="ArrowUp" aria-label="向上">▲</button><button data-key="ArrowRight" aria-label="向右">▶</button><button id="pause" aria-label="暫停或繼續">Ⅱ</button><button data-key="ArrowDown" aria-label="向下">▼</button><button id="resume" aria-label="繼續">繼續</button></div></main>
+<script>
+'use strict';
+const C={w:360,h:540,bossAt:38,lives:3,fire:.16};
+const el=id=>document.getElementById(id),canvas=el('field'),g=canvas.getContext('2d'),keys=new Set();
+let mode='ready',t=0,score=0,spawn=0,fire=0,enemyFire=0,inv=0,last=0,player,bullets=[],foes=[],shots=[],sparks=[],boss=null,target=null;
+const limit=(x,a,b)=>Math.max(a,Math.min(b,x));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function hud(){el('score').textContent='得分 '+String(score).padStart(4,'0');el('life').textContent='生命 '+player.hp}
+function reset(){t=score=spawn=fire=enemyFire=inv=0;bullets=[];foes=[];shots=[];sparks=[];boss=null;target=null;keys.clear();player={x:180,y:466,hp:C.lives};hud()}
+function start(){reset();mode='play';el('panel').hidden=true}
+function finish(won){mode='end';el('panel').hidden=false;el('title').textContent=won?'任務完成':'任務結束';el('copy').textContent=(won?'巡航旗艦已擊退。':'戰機已返航。')+' 最終得分：'+score;el('start').textContent='再玩一次'}
+function toggle(force){if(mode==='play'){mode='pause';keys.clear();target=null;el('title').textContent='暫停';el('copy').textContent='按下繼續，回到空巡。';el('start').textContent='繼續';el('panel').hidden=false}else if(mode==='pause'&&force!==false){mode='play';el('panel').hidden=true}}
+el('start').onclick=()=>mode==='pause'?toggle():start();el('pause').onclick=()=>toggle();el('resume').onclick=()=>{if(mode==='pause')toggle()};
+let drag=null;const locate=e=>{const r=canvas.getBoundingClientRect();target={x:(e.clientX-r.left)*360/r.width,y:(e.clientY-r.top)*540/r.height}};
+canvas.onpointerdown=e=>{if(mode!=='play')return;drag=e.pointerId;canvas.setPointerCapture(drag);locate(e)};
+canvas.onpointermove=e=>{if(e.pointerId===drag&&mode==='play')locate(e)};canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;target=null};
+for(const b of document.querySelectorAll('[data-key]')){const k=b.dataset.key;b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(k)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>keys.delete(k)}
+const map={a:'ArrowLeft',d:'ArrowRight',w:'ArrowUp',s:'ArrowDown'};
+addEventListener('keydown',e=>{const k=map[e.key.toLowerCase()]||e.key;if(k.startsWith('Arrow')){e.preventDefault();keys.add(k)}else if(e.key.toLowerCase()==='p'&&!e.repeat)toggle()});addEventListener('keyup',e=>keys.delete(map[e.key.toLowerCase()]||e.key));addEventListener('blur',()=>{keys.clear();target=null;if(mode==='play')toggle(false)});
+function burst(x,y,color){for(let i=0;i<12;i++){const a=i*Math.PI/6;sparks.push({x,y,vx:Math.cos(a)*100,vy:Math.sin(a)*100,l:.37,color})}}
+function hurt(){if(inv>0)return;player.hp--;inv=1.65;burst(player.x,player.y,'#71fbe8');hud();if(!player.hp)finish(false)}
+function step(dt){t+=dt;inv-=dt;let dx=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')),dy=Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp'));if(target){const a=target.x-player.x,b=target.y-player.y;player.x+=a*Math.min(1,dt*15);player.y+=b*Math.min(1,dt*15)}else{const n=Math.hypot(dx,dy)||1;player.x+=dx/n*245*dt;player.y+=dy/n*245*dt}player.x=limit(player.x,15,345);player.y=limit(player.y,45,520);
+ fire-=dt;if(fire<=0){fire=C.fire;bullets.push({x:player.x-7,y:player.y-14},{x:player.x+7,y:player.y-14})}
+ spawn-=dt;if(t<C.bossAt&&spawn<=0){spawn=Math.max(.47,.95-t/90);const i=Math.floor(t*3);foes.push({x:33+((i*71)%294),y:-20,phase:i,hp:i%5===0?3:2,speed:68+t*1.3})}
+ if(t>=C.bossAt&&!boss)boss={x:180,y:-56,hp:86,max:86};
+ if(boss){boss.y=Math.min(100,boss.y+70*dt);boss.x=180+Math.sin((t-C.bossAt)*1.45)*105}
+ enemyFire-=dt;if(enemyFire<=0){enemyFire=boss?.48:1.05;if(boss&&boss.y>20){for(const vx of [-106,-53,0,53,106])shots.push({x:boss.x,y:boss.y+15,vx,vy:153})}else{const f=foes.find(f=>f.y>35&&f.y<320);if(f)shots.push({x:f.x,y:f.y+7,vx:limit((player.x-f.x)*.47,-88,88),vy:147})}}
+ for(const f of foes){f.x+=Math.sin(t*3+f.phase)*31*dt;f.y+=f.speed*dt;if(dist(f,player)<22){f.hp=0;hurt()}}
+ for(const b of bullets){b.y-=420*dt;let f=foes.find(f=>f.hp>0&&dist(f,b)<16);if(!f&&boss&&Math.abs(b.x-boss.x)<39&&Math.abs(b.y-boss.y)<17)f=boss;if(f){b.y=-100;f.hp--;if(f.hp===0){burst(f.x,f.y,'#ffb272');score+=f===boss?1000:100;hud();if(f===boss){finish(true);return}}}}
+ for(const s of shots){s.x+=s.vx*dt;s.y+=s.vy*dt;if(dist(s,player)<11){s.y=999;hurt()}}
+ for(const s of sparks){s.x+=s.vx*dt;s.y+=s.vy*dt;s.l-=dt}
+ foes=foes.filter(f=>f.hp>0&&f.y<575);bullets=bullets.filter(b=>b.y>-10);shots=shots.filter(s=>s.y<550&&s.x>-20&&s.x<380);sparks=sparks.filter(s=>s.l>0)
+}
+function jet(x,y,s,color,flip=false){g.save();g.translate(x,y);g.scale(s,flip?-s:s);g.fillStyle=color;g.beginPath();g.moveTo(0,-17);g.lineTo(5,-5);g.lineTo(18,7);g.lineTo(17,11);g.lineTo(5,7);g.lineTo(0,15);g.lineTo(-5,7);g.lineTo(-17,11);g.lineTo(-18,7);g.lineTo(-5,-5);g.closePath();g.fill();g.fillStyle='#123049';g.fillRect(-2,-7,4,12);g.restore()}
+function draw(){g.fillStyle='#102c42';g.fillRect(0,0,360,540);g.fillStyle='#21455e';for(let i=0;i<17;i++){const x=(i*109)%350,y=(i*83+t*95)%600-50;g.beginPath();g.ellipse(x,y,24+i%4*12,9+i%3*8,-.2,0,7);g.fill()}g.fillStyle='#4f7890';for(let i=0;i<42;i++)g.fillRect((i*137)%360,(i*53+t*(50+i%7*9))%540,2,3);
+ for(const f of foes)jet(f.x,f.y,.82,'#ff9576',true);if(boss){jet(boss.x,boss.y,2.35,'#ffad67',true);g.fillStyle='#0b1829';g.fillRect(100,39,160,6);g.fillStyle='#ff9576';g.fillRect(100,39,160*Math.max(0,boss.hp)/boss.max,6)}
+ g.fillStyle='#88ffe8';for(const b of bullets)g.fillRect(b.x-1,b.y,3,9);g.fillStyle='#ffbc77';for(const b of shots){g.beginPath();g.arc(b.x,b.y,4,0,7);g.fill()}for(const s of sparks){g.globalAlpha=s.l/.37;g.fillStyle=s.color;g.fillRect(s.x,s.y,4,4)}g.globalAlpha=1;if(inv<=0||Math.floor(inv*15)%2===0)jet(player.x,player.y,1,'#86f4e7')}
+function frame(now){const dt=Math.min(.04,(now-(last||now))/1000);last=now;if(mode==='play')step(dt);draw();requestAnimationFrame(frame)}reset();requestAnimationFrame(frame);
+</script></body></html>
